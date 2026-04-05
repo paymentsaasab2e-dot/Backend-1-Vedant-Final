@@ -67,6 +67,104 @@ function extractJson(raw) {
   }
 }
 
+const STATIC_GOAL_RECOMMENDATIONS = [
+  'Software Engineer',
+  'Full Stack Developer',
+  'Frontend Developer',
+  'Backend Developer',
+  'Mobile App Developer',
+  'DevOps Engineer',
+  'Cloud Engineer',
+  'Site Reliability Engineer',
+  'Data Analyst',
+  'Data Scientist',
+  'Business Analyst',
+  'Machine Learning Engineer',
+  'AI Engineer',
+  'Cybersecurity Analyst',
+  'QA Engineer',
+  'Automation Test Engineer',
+  'UI/UX Designer',
+  'Product Designer',
+  'Product Manager',
+  'Project Manager',
+  'Solutions Architect',
+  'Technical Support Engineer',
+  'Sales Executive',
+  'Digital Marketing Specialist',
+  'Content Strategist',
+  'Finance Analyst',
+  'Operations Manager',
+  'HR Executive',
+  'Recruiter',
+  'Customer Success Manager'
+];
+
+const STATIC_LOCATION_RECOMMENDATIONS = [
+  'Bangalore, India',
+  'Bengaluru, India',
+  'Hyderabad, India',
+  'Pune, India',
+  'Chennai, India',
+  'Mumbai, India',
+  'Delhi NCR, India',
+  'Gurugram, India',
+  'Noida, India',
+  'Kolkata, India',
+  'Ahmedabad, India',
+  'Kochi, India',
+  'Singapore',
+  'Dubai, UAE',
+  'London, UK',
+  'Berlin, Germany',
+  'Amsterdam, Netherlands',
+  'Toronto, Canada',
+  'Vancouver, Canada',
+  'New York, USA',
+  'Remote',
+  'Seattle, USA',
+  'San Francisco, USA',
+  'Austin, USA',
+  'Boston, USA',
+  'Sydney, Australia'
+];
+
+function normalizeSearchValue(value = '') {
+  return String(value).trim().toLowerCase();
+}
+
+function scoreSuggestion(query, suggestion) {
+  const normalizedQuery = normalizeSearchValue(query);
+  const normalizedSuggestion = normalizeSearchValue(suggestion);
+
+  if (!normalizedQuery || !normalizedSuggestion) return 0;
+  if (normalizedSuggestion === normalizedQuery) return 120;
+  if (normalizedSuggestion.startsWith(normalizedQuery)) return 100;
+
+  const suggestionWords = normalizedSuggestion.split(/[\s,/()-]+/).filter(Boolean);
+  if (suggestionWords.some(word => word.startsWith(normalizedQuery))) return 80;
+  if (normalizedSuggestion.includes(normalizedQuery)) return 60;
+
+  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (queryTokens.length && queryTokens.every(token => normalizedSuggestion.includes(token))) {
+    return 40;
+  }
+
+  return 0;
+}
+
+function getStaticRecommendations(query, suggestions, limit) {
+  const normalizedQuery = normalizeSearchValue(query);
+  if (!normalizedQuery) return [];
+
+  return suggestions
+    .map(value => ({ value, score: scoreSuggestion(normalizedQuery, value) }))
+    .filter(entry => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.value.localeCompare(b.value))
+    .slice(0, limit)
+    .map(entry => entry.value);
+}
+
 // ---------------------------------------------------------
 // LMS AI FUNCTIONS WITH MULTI-PROVIDER FALLBACK
 // ---------------------------------------------------------
@@ -619,46 +717,11 @@ module.exports = {
 };
 
 async function generateGoalRecommendations(query) {
-  const prompt = `Based on the partial search query "${query}", suggest 5 professional job titles or career goals.
-  Return ONLY a JSON array of strings. 
-  Example: ["Software Engineer", "Software Architect", "Full Stack Developer"]`;
-
-  try {
-    const openai = getOpenAIClient();
-    if (openai) {
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.5,
-      });
-      return extractJson(completion.choices[0].message.content) || [];
-    }
-  } catch (error) {
-     console.error('generateGoalRecommendations failed:', error.message);
-  }
-  return [];
+  return getStaticRecommendations(query, STATIC_GOAL_RECOMMENDATIONS, 5);
 }
 
 async function generateLocationRecommendations(query) {
-  const prompt = `Based on the partial location search query "${query}", suggest 12 professional city and country pairings. 
-  Focus on major tech and finance hubs globally if the query is general, but if specific, provide all relevant cities within that region.
-  Return ONLY a JSON array of strings in the format "City, Country" or just "Country" if appropriate. 
-  Example: ["San Francisco, USA", "London, UK", "Singapore"]`;
-
-  try {
-    const openai = getOpenAIClient();
-    if (openai) {
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.4,
-      });
-      return extractJson(completion.choices[0].message.content) || [];
-    }
-  } catch (error) {
-     console.error('generateLocationRecommendations failed:', error.message);
-  }
-  return [];
+  return getStaticRecommendations(query, STATIC_LOCATION_RECOMMENDATIONS, 12);
 }
 async function generateOrchestrationPlan(targetRole) {
   const prompt = `You are an LMS Architect. Generate a personalized learning plan for a candidate wanting to become a "${targetRole}".
